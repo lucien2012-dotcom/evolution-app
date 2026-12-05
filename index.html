@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pétri : laboratoire de vie artificielle</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="lab.css">
+<link rel="stylesheet" href="lab-test.css">
+</head>
+<body>
+<nav class="viewbar" aria-label="Espace de travail">
+  <div class="viewswitch" id="viewSwitch" role="group" aria-label="Espace de travail">
+    <button data-view="sim" aria-pressed="true" title="La boîte de Pétri : l'écosystème qui évolue">Culture</button>
+    <button data-view="lab" aria-pressed="false" title="Créer, régler, tester et entraîner des cerveaux">Atelier des cerveaux</button>
+  </div>
+  <p class="viewbar-note" id="viewNote"></p>
+</nav>
+
+<div class="app" id="app">
+
+  <!-- ====== scène : outils, monde, transport ====== -->
+  <main class="stage">
+    <div class="toolbar" role="toolbar" aria-label="Outils du monde">
+      <div class="tools" id="tools">
+        <button class="tool" data-tool="look" aria-pressed="true" title="Observer (O)">Observer</button>
+        <button class="tool" data-tool="food" aria-pressed="false" title="Nourrir (A)"><i class="dot sq food" style="--c:var(--food)"></i>Nourrir</button>
+        <button class="tool" data-tool="wall" aria-pressed="false" title="Mur (M)"><i class="dot" style="--c:var(--wall)"></i>Mur</button>
+        <button class="tool" data-tool="zone" aria-pressed="false" title="Zone fertile (Z)"><i class="dot zone"></i>Zone fertile</button>
+        <button class="tool" data-tool="erase" aria-pressed="false" title="Gomme (G)">Gomme</button>
+        <span class="sep"></span>
+        <button class="tool" data-tool="h" aria-pressed="false" title="Déposer un herbivore"><i class="dot" style="--c:var(--herb)"></i>Herbivore</button>
+        <button class="tool" data-tool="p" aria-pressed="false" title="Déposer un prédateur"><i class="dot pred" style="--c:var(--pred)"></i>Prédateur</button>
+        <button class="tool" data-tool="s" aria-pressed="false" title="Déposer un charognard"><i class="dot scav" style="--c:var(--scav)"></i>Charognard</button>
+      </div>
+      <label class="brainpick" title="Cerveau donné aux créatures que tu déposes (à créer dans l'Atelier des cerveaux)">Cerveau
+        <select id="spawnBrain" aria-label="Cerveau des créatures déposées"></select>
+      </label>
+      <label class="brush" title="Taille du pinceau ( [ et ] )">Pinceau
+        <input id="brush" type="range" min="6" max="120" step="2" value="30">
+        <output id="brushOut">30</output>
+      </label>
+    </div>
+
+    <div class="viewport" id="viewport">
+      <canvas id="world" tabindex="0" aria-label="Boîte de Pétri : créatures qui évoluent. Molette pour zoomer, clic droit glissé pour déplacer la vue."></canvas>
+
+      <div class="hud" aria-hidden="true">
+        <span class="chip stamp" id="hPause" hidden><span class="paused">En pause</span></span>
+        <div class="plate">
+          <span class="chip"><small>Temps</small><b id="hT">0 s</b></span>
+          <span class="chip" title="Herbivores"><i class="dot" style="--c:var(--herb)"></i><b id="hH">0</b></span>
+          <span class="chip" title="Prédateurs"><i class="dot pred" style="--c:var(--pred)"></i><b id="hP">0</b></span>
+          <span class="chip" title="Charognards"><i class="dot scav" style="--c:var(--scav)"></i><b id="hS">0</b></span>
+          <span class="chip" title="Nourriture"><i class="dot sq food" style="--c:var(--food)"></i><b id="hF">0</b></span>
+          <span class="chip"><small>Génération</small><b id="hG">0</b></span>
+          <span class="chip" id="hSeasonBox" hidden><i class="dot" id="hSeasonDot"></i><b id="hSeason"></b></span>
+        </div>
+      </div>
+      <p class="hint" id="hint"></p>
+
+      <div class="cam" role="group" aria-label="Caméra">
+        <button id="bZoomIn" title="Zoom avant (+)" aria-label="Zoom avant"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg></button>
+        <button id="bZoomOut" title="Zoom arrière (-)" aria-label="Zoom arrière"><svg viewBox="0 0 20 20"><path d="M4 10h12"/></svg></button>
+        <button id="bRecenter" title="Recentrer la vue (R)" aria-label="Recentrer la vue"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="3"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3"/></svg></button>
+        <button id="bFollow" aria-pressed="false" title="Suivre la créature (F)" aria-label="Suivre la créature sélectionnée"><svg viewBox="0 0 20 20"><path d="M3 10l14-6-5 6 5 6z"/></svg></button>
+        <button id="bFull" title="Plein écran" aria-label="Plein écran"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
+      </div>
+
+      <div class="resume" id="resume" role="region" aria-label="Session précédente" hidden>
+        <p id="resumeText"></p>
+        <button class="primary" id="bResume">Reprendre la dernière session</button>
+        <button id="bResumeNo">Ignorer</button>
+      </div>
+    </div>
+
+    <div class="transport" role="toolbar" aria-label="Contrôle du temps">
+      <button id="bPause" aria-pressed="false" title="Pause (Espace)">Pause</button>
+      <button id="bStep" disabled title="Avancer d'un pas (N), en pause">Un pas</button>
+      <div class="speeds" id="speeds" role="group" aria-label="Vitesse"></div>
+      <label class="speedfree" title="Vitesse libre, de ×0,25 à ×50 (touches , et .)"><input type="range" id="speedSl" min="0" max="100" step="1" aria-label="Vitesse libre"><output id="speedOut">×1</output></label>
+      <span class="rate" id="rate" aria-live="off">0 pas/s, 0 images/s</span>
+    </div>
+  </main>
+
+  <!-- ====== panneau latéral ====== -->
+  <aside class="panel">
+    <header class="panel-head">
+      <div class="label-tag">
+        <h1>Pétri</h1>
+        <p class="culture">Culture n° <span id="seedTag">0</span></p>
+        <p class="tagline">Des créatures sans instructions apprennent à survivre.</p>
+      </div>
+      <button id="bHelp" class="help-btn" title="Aide et raccourcis (H)" aria-label="Aide et raccourcis">?</button>
+    </header>
+
+    <div class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" id="t-sim" data-tab="sim" aria-selected="true" aria-controls="p-sim">Culture</button>
+      <button role="tab" id="t-data" data-tab="data" aria-selected="false" aria-controls="p-data" tabindex="-1">Mesures</button>
+      <button role="tab" id="t-cre" data-tab="cre" aria-selected="false" aria-controls="p-cre" tabindex="-1">Spécimen</button>
+      <button role="tab" id="t-save" data-tab="save" aria-selected="false" aria-controls="p-save" tabindex="-1">Sauvegardes</button>
+    </div>
+
+    <div class="tab-body">
+      <!-- Simulation -->
+      <div role="tabpanel" id="p-sim" aria-labelledby="t-sim">
+        <details class="group" data-k="world" open>
+          <summary>Monde</summary>
+          <div class="group-body">
+            <div class="row"><span class="note" style="margin:0">Graine</span> <span class="seed" id="seedShow">0</span>
+              <button id="bCopySeed" title="Copier la graine">Copier</button></div>
+            <div class="row" style="margin-top:8px">
+              <input type="text" id="seedIn" class="grow" placeholder="Graine (nombre ou mot), vide = au hasard" aria-label="Graine du nouveau monde" autocomplete="off" style="width:auto">
+            </div>
+            <div class="row" style="margin-top:6px">
+              <button class="primary" id="bNew">Nouveau monde</button>
+              <button id="bReplay" title="Relancer un monde avec la graine actuelle">Rejouer cette graine</button>
+            </div>
+            <p class="note">Une même graine donne toujours le même monde de départ.</p>
+          </div>
+        </details>
+
+        <details class="group" data-k="params" open>
+          <summary>Réglages du monde</summary>
+          <div class="group-body" id="params"></div>
+        </details>
+
+        <details class="group" data-k="display" open>
+          <summary>Affichage</summary>
+          <div class="group-body">
+            <label class="chk"><input type="checkbox" id="optTrails"> Traînées derrière les créatures</label>
+            <label class="chk"><input type="checkbox" id="optZones"> Montrer les zones fertiles</label>
+            <label class="chk"><input type="checkbox" id="optVision"> Montrer la vision de toutes les créatures</label>
+            <label class="row" style="margin:8px 0">Qualité du rendu
+              <select id="optQuality">
+                <option value="low">Légère</option>
+                <option value="normal">Normale</option>
+                <option value="high">Haute</option>
+              </select></label>
+          </div>
+        </details>
+      </div>
+
+      <!-- Données -->
+      <div role="tabpanel" id="p-data" aria-labelledby="t-data" hidden>
+        <details class="group" data-k="follow" open>
+          <summary>Espèce suivie</summary>
+          <div class="group-body">
+            <div class="row">
+              <div class="seg" id="spBtns" role="group" aria-label="Espèce suivie"></div>
+              <button id="bChampion" title="Sélectionner la créature qui a le plus de descendants (C)">Champion</button>
+            </div>
+            <p class="note">Choisit l'espèce des graphiques d'évolution, de l'histogramme et du champion.</p>
+          </div>
+        </details>
+
+        <details class="group" data-k="pop" open>
+          <summary>Populations</summary>
+          <div class="group-body">
+            <div class="seg" id="popWin" role="group" aria-label="Durée affichée">
+              <button data-win="short" aria-pressed="true">Court, 3 min</button>
+              <button data-win="long" aria-pressed="false">Long, 1 h</button>
+            </div>
+            <canvas class="chart" id="cPop" aria-label="Populations des espèces au cours du temps"></canvas>
+            <p class="key" id="popKey"></p>
+            <p class="note">La nourriture a sa propre échelle. Les bandes de fond suivent les saisons : bleu froid, ambre chaud.</p>
+          </div>
+        </details>
+
+        <details class="group" data-k="gen" open>
+          <summary>Ce qui évolue</summary>
+          <div class="group-body">
+            <canvas class="chart" id="cGen" aria-label="Évolution des gènes moyens de l'espèce suivie"></canvas>
+            <p class="key" id="genKey"></p>
+            <p class="note">Chaque gène est ramené entre son minimum (bas) et son maximum (haut).</p>
+          </div>
+        </details>
+
+        <details class="group" data-k="hist" open>
+          <summary>Répartition d'un gène</summary>
+          <div class="group-body">
+            <label class="row">Gène
+              <select id="genSel" aria-label="Gène de l'histogramme"></select></label>
+            <canvas class="chart short" id="cHist" aria-label="Histogramme du gène choisi"></canvas>
+          </div>
+        </details>
+
+        <details class="group" data-k="lin" open>
+          <summary>Lignées</summary>
+          <div class="group-body">
+            <ul class="lins" id="lineList"></ul>
+            <p class="note" id="lineNote">Clique une lignée pour sélectionner son champion.</p>
+          </div>
+        </details>
+
+        <details class="group" data-k="events" open>
+          <summary>Journal</summary>
+          <div class="group-body">
+            <ol class="events" id="evList" aria-live="off"></ol>
+            <p class="note" id="evNote" hidden>Rien de notable pour l'instant.</p>
+          </div>
+        </details>
+
+        <details class="group" data-k="export" open>
+          <summary>Exporter</summary>
+          <div class="group-body">
+            <button id="bCSV">Télécharger les courbes en CSV</button>
+          </div>
+        </details>
+      </div>
+
+      <!-- Créature -->
+      <div role="tabpanel" id="p-cre" aria-labelledby="t-cre" hidden>
+        <div id="creEmpty">
+          <p class="note" style="margin-top:14px">Clique une créature dans le monde pour voir son cerveau penser en direct. Tu peux aussi partir du champion de l'espèce suivie.</p>
+          <button id="bChampion2">Voir le champion</button>
+        </div>
+        <div id="creBody" hidden>
+          <div class="cre-head"><i class="dot" id="cDot"></i><strong id="cName"></strong><span id="cSp"></span></div>
+          <div class="dead-note" id="cDead" hidden>
+            <div id="cDeadText"></div>
+            <div class="row" style="margin-top:8px">
+              <button class="primary" id="bDesc">Suivre un descendant</button>
+              <button id="bChampion3">Voir le champion</button>
+            </div>
+          </div>
+          <canvas id="brain" aria-label="Cerveau de la créature : 18 entrées, 14 neurones cachés, 6 sorties"></canvas>
+          <p class="note" style="margin-top:0">Vert : signal positif. Fuchsia : négatif. L'épaisseur d'un lien suit son poids.</p>
+          <div class="energy"><span>Énergie</span><div class="bar"><i id="eBar"></i></div><output id="eVal">0</output></div>
+          <dl class="facts">
+            <dt>Génération</dt><dd id="dGen"></dd>
+            <dt>Âge</dt><dd id="dAge"></dd>
+            <dt>Descendants</dt><dd id="dKids"></dd>
+            <dt id="dEatenLbl">Repas</dt><dd id="dEaten"></dd>
+          </dl>
+          <h3>Gènes</h3>
+          <div class="genes" id="cGenes"></div>
+          <h3>Ascendance</h3>
+          <ol class="anc" id="cAnc"></ol>
+          <div class="row" style="margin-top:16px">
+            <button id="bCreFollow" aria-pressed="false">Suivre</button>
+            <button id="bClone">Cloner</button>
+            <button class="danger" id="bKill">Retirer</button>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button id="bToLab" title="Copie ce cerveau (et ce corps) dans l'atelier pour le modifier ou le tester">Ouvrir ce cerveau dans l'atelier</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sauvegardes -->
+      <div role="tabpanel" id="p-save" aria-labelledby="t-save" hidden>
+        <details class="group" data-k="server" open id="saveServer">
+          <summary>Sauvegardes sur le serveur</summary>
+          <div class="group-body">
+            <div class="row">
+              <input type="text" id="saveName" class="grow" placeholder="Nom de la sauvegarde" aria-label="Nom de la sauvegarde" maxlength="60" autocomplete="off" style="width:auto">
+              <button class="primary" id="bSave">Sauvegarder</button>
+            </div>
+            <ul class="saves" id="saveList"></ul>
+            <p class="note" id="saveEmpty" hidden>Aucune sauvegarde pour l'instant.</p>
+            <p class="note">Ctrl+S sauvegarde le monde sous le dernier nom utilisé.</p>
+          </div>
+        </details>
+        <p class="note" id="saveOffline" hidden>Le serveur ne répond pas : les sauvegardes serveur sont indisponibles. Lance <b>python app.py</b> et ouvre l'adresse indiquée, ou utilise le fichier .json ci-dessous.</p>
+
+        <details class="group" data-k="file" open>
+          <summary>Fichier .json</summary>
+          <div class="group-body">
+            <div class="row">
+              <button id="bDownload">Télécharger le monde</button>
+              <label class="file-btn"><button type="button" tabindex="-1">Importer un fichier</button>
+                <input type="file" id="fileIn" accept=".json,application/json" aria-label="Importer un monde au format .json"></label>
+            </div>
+          </div>
+        </details>
+
+        <details class="group" data-k="auto" open>
+          <summary>Sauvegarde automatique</summary>
+          <div class="group-body">
+            <label class="chk"><input type="checkbox" id="optAuto"> Garder le monde dans le navigateur toutes les 60 s</label>
+            <p class="note" id="autoInfo"></p>
+            <button id="bRestoreAuto">Reprendre la dernière session</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- ====== atelier des cerveaux ====== -->
+<div class="lab" id="lab" hidden>
+  <!-- bibliothèque (construite par lab.js) -->
+  <aside class="lab-lib" id="labLib" aria-label="Bibliothèque de cerveaux"></aside>
+
+  <section class="lab-main" aria-label="Établi">
+    <!-- cerveau en cours : nom, enregistrer, annuler (construit par lab.js) -->
+    <header class="lab-draft" id="labDraft"></header>
+    <div class="lab-tabs" id="labTabs" role="tablist" aria-label="Établi">
+      <button role="tab" data-ltab="design" id="lt-design" aria-controls="lw-design" aria-selected="true">Concevoir</button>
+      <button role="tab" data-ltab="test" id="lt-test" aria-controls="lw-test" aria-selected="false" tabindex="-1">Tester</button>
+      <button role="tab" data-ltab="bench" id="lt-bench" aria-controls="lw-bench" aria-selected="false" tabindex="-1">Comparer</button>
+      <button role="tab" data-ltab="train" id="lt-train" aria-controls="lw-train" aria-selected="false" tabindex="-1">Entraîner</button>
+      <button role="tab" data-ltab="scn" id="lt-scn" aria-controls="lw-scn" aria-selected="false" tabindex="-1">Scénarios</button>
+    </div>
+    <!-- lab.js -->
+    <div class="lab-work" role="tabpanel" id="lw-design" aria-labelledby="lt-design"></div>
+    <!-- lab-test.js -->
+    <div class="lab-work" role="tabpanel" id="lw-test" aria-labelledby="lt-test" hidden></div>
+    <div class="lab-work" role="tabpanel" id="lw-bench" aria-labelledby="lt-bench" hidden></div>
+    <div class="lab-work" role="tabpanel" id="lw-train" aria-labelledby="lt-train" hidden></div>
+    <div class="lab-work" role="tabpanel" id="lw-scn" aria-labelledby="lt-scn" hidden></div>
+  </section>
+</div>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<dialog class="help" id="helpDlg" aria-labelledby="helpTitle">
+  <div class="help-in">
+    <button class="help-close" id="bHelpClose">Fermer</button>
+    <h2 id="helpTitle">Aide</h2>
+    <div class="help-cols">
+      <div>
+        <table>
+          <tr><td><kbd>Espace</kbd></td><td>Pause</td></tr>
+          <tr><td><kbd>N</kbd></td><td>Un pas (en pause)</td></tr>
+          <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Ralentir, accélérer</td></tr>
+          <tr><td><kbd>1</kbd> à <kbd>5</kbd></td><td>Vitesse ×1, ×3, ×8, ×20, max</td></tr>
+          <tr><td><kbd>O</kbd> <kbd>A</kbd> <kbd>M</kbd> <kbd>Z</kbd> <kbd>G</kbd></td><td>Observer, nourrir, mur, zone, gomme</td></tr>
+          <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Pinceau plus petit, plus grand</td></tr>
+          <tr><td><kbd>F</kbd></td><td>Suivre la créature</td></tr>
+          <tr><td><kbd>C</kbd></td><td>Champion de l'espèce suivie</td></tr>
+          <tr><td><kbd>R</kbd></td><td>Recentrer la vue</td></tr>
+          <tr><td><kbd>+</kbd> <kbd>-</kbd></td><td>Zoom</td></tr>
+          <tr><td><kbd>Échap</kbd></td><td>Désélectionner</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Sauvegarde rapide</td></tr>
+          <tr><td><kbd>H</kbd> ou <kbd>?</kbd></td><td>Cette aide</td></tr>
+        </table>
+        <p class="note" style="margin-top:12px">Souris : molette pour zoomer, clic droit ou clic molette glissé pour déplacer la vue. Au doigt : pincer pour zoomer.</p>
+      </div>
+      <div>
+        <p><b>Sélection naturelle.</b> Personne n'écrit le comportement des créatures. Celles qui mangent assez se reproduisent, leurs enfants héritent de leurs gènes avec de petites mutations, les autres disparaissent. Génération après génération, la population s'adapte.</p>
+        <p><b>Cerveaux.</b> Chaque créature a un petit réseau de neurones : elle perçoit une cible, un danger, un mur, un congénère, sa propre énergie, son âge, sa digestion, la saison et sa vitesse, puis décide de tourner et d'avancer. Quatre cases de mémoire lui permettent de se souvenir d'un instant à l'autre. Les poids du réseau sont hérités et mutent aussi. L'<b>Atelier des cerveaux</b> (bouton en haut de l'écran) te laisse fabriquer les tiens : choisir leur forme (couches, neurones, capteurs, sorties), régler chaque poids, inventer des réflexes, modeler le corps, puis les tester dans des scénarios, les comparer, les entraîner, et enfin les déposer dans le monde avec le menu « Cerveau » de la barre d'outils.</p>
+        <p><b>Trois espèces.</b> Les <span style="color:var(--herb)">herbivores</span> mangent les petites colonies blanches. Les <span style="color:var(--pred)">prédateurs</span> chassent les herbivores, et les charognards faute de mieux. Les <span style="color:var(--scav)">charognards</span> se nourrissent des carcasses ; leur carapace fait échouer trois attaques sur quatre. Le monde est un tore : ce qui sort d'un côté revient de l'autre.</p>
+        <p><b>Saisons.</b> Quand elles sont actives, la nourriture pousse plus ou moins vite, et la gélose pâlit en hiver ou se dore en été.</p>
+        <p><b>À toi de jouer.</b> Pose des murs, des zones fertiles, de la nourriture, ou dépose des créatures, puis regarde comment la population réagit.</p>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<script src="sim.js"></script>
+<script src="lab-core.js"></script>
+<script src="charts.js"></script>
+<script src="render.js"></script>
+<script src="lab-store.js"></script>
+<script src="lab.js"></script>
+<script src="lab-test.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
